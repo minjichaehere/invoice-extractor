@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>인보이스 자동 추출기</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --navy: #1f2a44;
+    --navy-light: #2e3d63;
+    --accent: #c9622a;
+    --bg: #f6f5f2;
+    --card: #ffffff;
+    --border: #e2e0da;
+    --text: #23262b;
+    --muted: #6b6f76;
+    --ok: #2f7a4f;
+    --warn: #b3541e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "Segoe UI", "Noto Sans KR", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 32px 20px 80px; }
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 28px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  h1 { font-size: 22px; margin: 0; color: var(--navy); letter-spacing: -0.01em; }
+  .subtitle { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .badge {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+    background: var(--navy); color: white; padding: 4px 10px; border-radius: 999px;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 22px 24px;
+    margin-bottom: 18px;
+  }
+  .card h2 {
+    font-size: 14px;
+    margin: 0 0 4px;
+    color: var(--navy);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .step-num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 20px; height: 20px; border-radius: 50%;
+    background: var(--navy); color: white; font-size: 11px; font-weight: 700;
+  }
+  .card p.desc { font-size: 12.5px; color: var(--muted); margin: 0 0 14px; }
+
+  .dropzone {
+    border: 1.5px dashed var(--border);
+    border-radius: 8px;
+    padding: 28px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+    background: #fbfaf8;
+  }
+  .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: #fdf3ec; }
+  .dropzone input { display: none; }
+  .dropzone .dz-label { font-size: 13px; color: var(--navy); font-weight: 600; }
+  .dropzone .dz-sub { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+
+  .filelist { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .fileitem {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12.5px; background: #fbfaf8; border: 1px solid var(--border);
+    border-radius: 6px; padding: 7px 12px;
+  }
+  .fileitem .name { color: var(--text); }
+  .fileitem .rm { color: var(--warn); cursor: pointer; font-size: 12px; border: none; background: none; }
+
+  .btn {
+    appearance: none; border: none; border-radius: 7px;
+    padding: 10px 18px; font-size: 13.5px; font-weight: 600;
+    cursor: pointer; transition: opacity .15s, transform .05s;
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary { background: var(--navy); color: white; }
+  .btn-primary:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-accent { background: var(--accent); color: white; }
+  .btn-ghost { background: transparent; color: var(--navy); border: 1px solid var(--border); }
+  .row-actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
+
+  .status { font-size: 12.5px; margin-top: 10px; white-space: pre-wrap; }
+  .status .ok { color: var(--ok); }
+  .status .warn { color: var(--warn); }
+  .status .muted { color: var(--muted); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { background: #f1efe9; color: var(--navy); font-weight: 700; position: sticky; top: 0; }
+  tbody tr:hover { background: #fbf7f1; }
+  .tablewrap { max-height: 360px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+
+  .summary { display: flex; gap: 22px; margin-top: 14px; flex-wrap: wrap; }
+  .summary .stat { font-size: 12.5px; }
+  .summary .stat b { display: block; font-size: 18px; color: var(--navy); }
+
+  .pill { display:inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .pill-cq { background: #e3ecf7; color: #2b5ea8; }
+  .pill-cs { background: #eaf2ea; color: #2f7a4f; }
+  .pill-others { background: #f2ece2; color: var(--warn); }
+
+  footer { text-align: center; font-size: 11.5px; color: var(--muted); margin-top: 30px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div>
+      <h1>인보이스 자동 추출기</h1>
+      <div class="subtitle">인보이스 PDF → Invoice Nr. / BU / PO Number / Part Number / Unit Price / Quantity</div>
+    </div>
+    <span class="badge">설치 필요 없음 · 브라우저에서 실행</span>
+  </header>
+
+  <div class="card">
+    <h2><span class="step-num">1</span>기존 결과 파일 (선택)</h2>
+    <p class="desc">전에 만든 정리 파일이 있으면 올려주세요. 새로 추가되는 인보이스만 이어서 붙습니다. 없으면 그냥 2단계로 넘어가세요.</p>
+    <div class="dropzone" id="dz-existing">
+      <input type="file" id="file-existing" accept=".xlsx">
+      <div class="dz-label">기존 .xlsx 결과 파일 선택 / 드래그</div>
+      <div class="dz-sub">비워두면 새 파일을 만듭니다</div>
+    </div>
+    <div class="filelist" id="existing-filelist"></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="step-num">2</span>인보이스 PDF 업로드</h2>
+    <p class="desc">여러 개를 한 번에 선택하거나 끌어다 놓을 수 있습니다.</p>
+    <div class="dropzone" id="dz-pdfs">
+      <input type="file" id="file-pdfs" accept=".pdf" multiple>
+      <div class="dz-label">PDF 파일 선택 / 드래그 앤 드롭</div>
+      <div class="dz-sub">여러 파일 동시 선택 가능</div>
+    </div>
+    <div class="filelist" id="pdf-filelist"></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="step-num">3</span>처리 및 다운로드</h2>
+    <div class="row-actions">
+      <button class="btn btn-primary" id="btn-process" disabled>PDF 처리하기</button>
+      <button class="btn btn-accent" id="btn-download" disabled>엑셀 다운로드</button>
+      <button class="btn btn-ghost" id="btn-reset">초기화</button>
+    </div>
+    <div class="status" id="status"></div>
+
+    <div class="summary" id="summary" style="display:none;">
+      <div class="stat"><b id="stat-total">0</b>총 라인 수</div>
+      <div class="stat"><b id="stat-invoices">0</b>처리된 인보이스</div>
+      <div class="stat"><b id="stat-cq">0</b>MLCC-CQ</div>
+      <div class="stat"><b id="stat-cs">0</b>MLCC-CS</div>
+      <div class="stat"><b id="stat-others">0</b>Others</div>
+    </div>
+
+    <div class="tablewrap" id="tablewrap" style="display:none; margin-top:16px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Invoice Nr.</th><th>BU</th><th>PO Number</th><th>Part Number</th><th>Unit Price</th><th>Quantity</th>
+          </tr>
+        </thead>
+        <tbody id="preview-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <footer>
+    처리는 모두 이 브라우저 안에서만 이루어지며, 파일이 외부 서버로 전송되지 않습니다. 새로운 인보이스 포맷을 처음 넣을 때는 결과를 원본 PDF와 한 번 대조해보세요.
+  </footer>
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+const OUTPUT_HEADERS = ["Invoice Nr.", "BU", "PO Number", "Part Number", "Unit Price", "Quantity"];
+const LINE_RE = /^(.+?)\s+([\d,]+)\s+PCS\s+([\d.]+)\s+EUR\s+([\d,]+\.\d+)\s*$/;
+
+let pdfFiles = [];
+let existingFile = null;
+let existingRows = [];      // {Invoice Nr., BU, PO Number, Part Number, Unit Price, Quantity}
+let existingInvoiceNos = new Set();
+let newRows = [];
+
+// ---------- BU 분류 ----------
+function classifyBU(partNumber) {
+  const p = (partNumber || "").trim().toUpperCase().slice(0, 2);
+  if (p === "CQ") return "MLCC-CQ";
+  if (p === "CS") return "MLCC-CS";
+  return "Others";
+}
+
+// ---------- PO / Part Number 추출 ----------
+function isSmallSeqNum(tok) {
+  return /^\d+$/.test(tok) && parseInt(tok, 10) < 1000;
+}
+function extractPoAndPartNumber(prefix) {
+  const tokens = prefix.split(/\s+/).filter(Boolean);
+  let po = null;
+  for (const tok of tokens) {
+    if (isSmallSeqNum(tok)) continue;
+    po = tok.replace(/-+$/, "");
+    break;
+  }
+  const partNumber = tokens.length ? tokens[tokens.length - 1] : null;
+  return [po, partNumber];
+}
+
+function getInvoiceNo(fullText) {
+  const m = fullText.match(/SHA-\d+/);
+  return m ? m[0] : "UNKNOWN";
+}
+
+// ---------- PDF 텍스트를 줄 단위로 재구성 ----------
+async function extractLinesFromPage(page) {
+  const content = await page.getTextContent();
+  const tolerance = 2;
+  const groups = [];
+  for (const item of content.items) {
+    const y = item.transform[5];
+    let group = groups.find(g => Math.abs(g.y - y) <= tolerance);
+    if (!group) { group = { y, items: [] }; groups.push(group); }
+    group.items.push(item);
+  }
+  groups.sort((a, b) => b.y - a.y);
+  return groups.map(g => {
+    g.items.sort((a, b) => a.transform[4] - b.transform[4]);
+    let line = "";
+    let prevEndX = null;
+    let prevFontSize = null;
+    for (const it of g.items) {
+      const str = it.str;
+      const startX = it.transform[4];
+      const fontSize = Math.abs(it.transform[3]) || 8;
+      const width = it.width != null ? it.width : str.length * fontSize * 0.5;
+      if (str === "") continue;
+      if (prevEndX === null) {
+        line = str;
+      } else {
+        const gap = startX - prevEndX;
+        // 실제 글자 사이 간격이 폰트 크기의 ~22% 이상이면 진짜 공백으로 판단
+        const threshold = Math.max(prevFontSize, fontSize) * 0.22;
+        if (gap > threshold || /\s$/.test(line) || /^\s/.test(str)) {
+          line += " " + str;
+        } else {
+          line += str;
+        }
+      }
+      prevEndX = startX + width;
+      prevFontSize = fontSize;
+    }
+    return line;
+  });
+}
+
+async function extractRowsFromPdf(file) {
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  let invoiceNo = null;
+  const rows = [];
+  const allLines = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const lines = await extractLinesFromPage(page);
+    const pageText = lines.join("\n");
+    if (!invoiceNo) invoiceNo = getInvoiceNo(pageText);
+    for (const line of lines) {
+      allLines.push(line);
+      const m = LINE_RE.exec(line.trim());
+      if (!m) continue;
+      const [, prefix, qtyStr, priceStr] = m;
+      const [po, partNumber] = extractPoAndPartNumber(prefix);
+      if (!po || !partNumber) continue;
+      rows.push({
+        "Invoice Nr.": invoiceNo || "UNKNOWN",
+        "BU": classifyBU(partNumber),
+        "PO Number": po,
+        "Part Number": partNumber,
+        "Unit Price": parseFloat(priceStr),
+        "Quantity": parseInt(qtyStr.replace(/,/g, ""), 10),
+      });
+    }
+  }
+  // 라인을 하나도 못 찾았을 때 디버깅용 샘플 (숫자/EUR 포함된 줄 위주)
+  let sampleLines = [];
+  if (rows.length === 0) {
+    sampleLines = allLines.filter(l => /EUR|PCS|\d/.test(l)).slice(0, 5);
+  }
+  return { invoiceNo: invoiceNo || "UNKNOWN", rows, sampleLines };
+}
+
+// ---------- 기존 엑셀 파일 로드 ----------
+async function loadExistingExcel(file) {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: "array" });
+  const sheetName = wb.SheetNames.includes("Invoice_Log") ? "Invoice_Log" : wb.SheetNames[0];
+  const ws = wb.Sheets[sheetName];
+  const json = XLSX.utils.sheet_to_json(ws, { defval: "" });
+  return json;
+}
+
+// ---------- UI 배선 ----------
+const $ = (id) => document.getElementById(id);
+
+function setupDropzone(dzId, inputId, onFiles, multiple) {
+  const dz = $(dzId), input = $(inputId);
+  dz.addEventListener("click", () => input.click());
+  input.addEventListener("change", () => onFiles(multiple ? Array.from(input.files) : input.files[0]));
+  dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag"); });
+  dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
+  dz.addEventListener("drop", (e) => {
+    e.preventDefault(); dz.classList.remove("drag");
+    const files = Array.from(e.dataTransfer.files);
+    onFiles(multiple ? files : files[0]);
+  });
+}
+
+function renderExistingFilelist() {
+  const el = $("existing-filelist");
+  el.innerHTML = "";
+  if (!existingFile) return;
+  const div = document.createElement("div");
+  div.className = "fileitem";
+  div.innerHTML = `<span class="name">${existingFile.name}</span><button class="rm">제거</button>`;
+  div.querySelector(".rm").onclick = () => { existingFile = null; existingRows = []; existingInvoiceNos = new Set(); renderExistingFilelist(); };
+  el.appendChild(div);
+}
+
+function renderPdfFilelist() {
+  const el = $("pdf-filelist");
+  el.innerHTML = "";
+  pdfFiles.forEach((f, idx) => {
+    const div = document.createElement("div");
+    div.className = "fileitem";
+    div.innerHTML = `<span class="name">${f.name}</span><button class="rm">제거</button>`;
+    div.querySelector(".rm").onclick = () => { pdfFiles.splice(idx, 1); renderPdfFilelist(); updateProcessButton(); };
+    el.appendChild(div);
+  });
+  updateProcessButton();
+}
+
+function updateProcessButton() {
+  $("btn-process").disabled = pdfFiles.length === 0;
+}
+
+function setStatus(html) { $("status").innerHTML = html; }
+
+setupDropzone("dz-existing", "file-existing", async (file) => {
+  if (!file) return;
+  existingFile = file;
+  try {
+    existingRows = await loadExistingExcel(file);
+    existingInvoiceNos = new Set(existingRows.map(r => String(r["Invoice Nr."])));
+    renderExistingFilelist();
+    setStatus(`<span class="ok">기존 파일 로드 완료 — 기존 라인 ${existingRows.length}개, 인보이스 ${existingInvoiceNos.size}건</span>`);
+  } catch (e) {
+    setStatus(`<span class="warn">기존 파일을 읽지 못했습니다: ${e.message}</span>`);
+  }
+}, false);
+
+setupDropzone("dz-pdfs", "file-pdfs", (files) => {
+  pdfFiles = pdfFiles.concat(files.filter(f => f.name.toLowerCase().endsWith(".pdf")));
+  renderPdfFilelist();
+}, true);
+
+$("btn-reset").onclick = () => {
+  pdfFiles = []; existingFile = null; existingRows = []; existingInvoiceNos = new Set(); newRows = [];
+  renderPdfFilelist(); renderExistingFilelist();
+  $("summary").style.display = "none";
+  $("tablewrap").style.display = "none";
+  $("btn-download").disabled = true;
+  setStatus("");
+};
+
+$("btn-process").onclick = async () => {
+  $("btn-process").disabled = true;
+  newRows = [];
+  let log = [];
+  let addedInvoices = 0, skippedInvoices = 0, warnings = [];
+
+  for (const file of pdfFiles) {
+    log.push(`처리 중: ${file.name}`);
+    setStatus(log.join("\n"));
+    try {
+      const { invoiceNo, rows, sampleLines } = await extractRowsFromPdf(file);
+      if (rows.length === 0) {
+        log.push(`  [경고] 라인을 추출하지 못했습니다 (PDF 포맷 확인 필요)`);
+        if (sampleLines && sampleLines.length) {
+          log.push(`  참고용 원본 줄 샘플:`);
+          sampleLines.forEach(s => log.push(`    "${s}"`));
+        }
+        warnings.push(file.name);
+        continue;
+      }
+      if (existingInvoiceNos.has(invoiceNo)) {
+        log.push(`  [건너뜀] Invoice '${invoiceNo}' 는 기존 파일에 이미 있음`);
+        skippedInvoices++;
+        continue;
+      }
+      newRows = newRows.concat(rows);
+      existingInvoiceNos.add(invoiceNo);
+      addedInvoices++;
+      log.push(`  [완료] Invoice '${invoiceNo}' — ${rows.length}개 라인`);
+    } catch (e) {
+      log.push(`  [오류] ${file.name}: ${e.message}`);
+      warnings.push(file.name);
+    }
+    setStatus(log.join("\n"));
+  }
+
+  log.push("");
+  log.push(`<span class="ok">총 ${newRows.length}개 라인 추가 (인보이스 ${addedInvoices}건, 중복 건너뜀 ${skippedInvoices}건)</span>`);
+  if (warnings.length) log.push(`<span class="warn">확인 필요: ${warnings.join(", ")}</span>`);
+  setStatus(log.join("\n"));
+
+  renderPreview();
+  $("btn-download").disabled = newRows.length === 0 && existingRows.length === 0;
+  $("btn-process").disabled = false;
+};
+
+function renderPreview() {
+  const all = existingRows.concat(newRows);
+  if (all.length === 0) return;
+
+  $("summary").style.display = "flex";
+  $("tablewrap").style.display = "block";
+
+  const invoiceSet = new Set(all.map(r => r["Invoice Nr."]));
+  const cq = all.filter(r => r["BU"] === "MLCC-CQ").length;
+  const cs = all.filter(r => r["BU"] === "MLCC-CS").length;
+  const others = all.filter(r => r["BU"] === "Others").length;
+
+  $("stat-total").textContent = all.length.toLocaleString();
+  $("stat-invoices").textContent = invoiceSet.size.toLocaleString();
+  $("stat-cq").textContent = cq.toLocaleString();
+  $("stat-cs").textContent = cs.toLocaleString();
+  $("stat-others").textContent = others.toLocaleString();
+
+  const tbody = $("preview-body");
+  tbody.innerHTML = "";
+  // 새로 추가된 행만 미리보기로 보여줌 (너무 길어지지 않게 최대 300행)
+  const preview = (newRows.length ? newRows : all).slice(0, 300);
+  for (const r of preview) {
+    const tr = document.createElement("tr");
+    const buClass = r["BU"] === "MLCC-CQ" ? "pill-cq" : r["BU"] === "MLCC-CS" ? "pill-cs" : "pill-others";
+    tr.innerHTML = `
+      <td>${r["Invoice Nr."]}</td>
+      <td><span class="pill ${buClass}">${r["BU"]}</span></td>
+      <td>${r["PO Number"]}</td>
+      <td>${r["Part Number"]}</td>
+      <td>${Number(r["Unit Price"]).toFixed(5)}</td>
+      <td>${Number(r["Quantity"]).toLocaleString()}</td>`;
+    tbody.appendChild(tr);
+  }
+}
+
+$("btn-download").onclick = () => {
+  const all = existingRows.concat(newRows).map(r => ({
+    "Invoice Nr.": r["Invoice Nr."],
+    "BU": r["BU"],
+    "PO Number": r["PO Number"],
+    "Part Number": r["Part Number"],
+    "Unit Price": Number(r["Unit Price"]),
+    "Quantity": Number(r["Quantity"]),
+  }));
+  const ws = XLSX.utils.json_to_sheet(all, { header: OUTPUT_HEADERS });
+  ws["!cols"] = [{ wch: 16 }, { wch: 10 }, { wch: 14 }, { wch: 22 }, { wch: 12 }, { wch: 12 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Invoice_Log");
+  const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  XLSX.writeFile(wb, `Invoice_Log_${today}.xlsx`);
+};
+</script>
+</body>
+</html>
